@@ -67,7 +67,7 @@ export default function App() {
     IRRIGATION_PUMP: { name: 'Bơm tưới nhỏ giọt', pin: 'GPIO 25' },
     VENTILATION_FAN: { name: 'Quạt thông gió đối lưu', pin: 'GPIO 26' },
     SHADE_NET: { name: 'Lưới che nắng tự động', pin: 'GPIO 27' },
-    FOG_HEATER: { name: 'Bộ phun sương / tạo ẩm', pin: 'GPIO 14' },
+    FOG_HEATER: { name: 'Máy sưởi nhà kính', pin: 'GPIO 14' },
     NUTRIENT_VALVE: { name: 'Van châm dinh dưỡng (EC)', pin: 'GPIO 32' }
   };
 

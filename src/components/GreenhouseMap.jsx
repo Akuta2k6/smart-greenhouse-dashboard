@@ -1,5 +1,5 @@
 
-import { Thermometer, Droplets, Sprout, Waves, Fan, Sun, Activity, Gauge, CloudFog, FlaskConical } from 'lucide-react';
+import { Thermometer, Droplets, Sprout, Waves, Fan, Sun, Activity, Gauge, FlaskConical } from 'lucide-react';
 
 const ZONE_IDS = [
   'ZONE-STRAWBERRY-01',
@@ -246,7 +246,7 @@ export default function GreenhouseMap({
                           { key: 'IRRIGATION_PUMP', label: 'PUMP', icon: Droplets },
                           { key: 'VENTILATION_FAN', label: 'FAN', icon: Fan },
                           { key: 'SHADE_NET', label: 'SHADE', icon: Sun },
-                          { key: 'FOG_HEATER', label: 'FOG', icon: CloudFog },
+                          { key: 'FOG_HEATER', label: 'HEAT', icon: Thermometer },
                           { key: 'NUTRIENT_VALVE', label: 'NUTRIENT', icon: FlaskConical }
                         ].map((device) => {
                           const Icon = device.icon;
