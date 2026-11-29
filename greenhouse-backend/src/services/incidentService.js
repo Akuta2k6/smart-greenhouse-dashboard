@@ -1,57 +1,6 @@
 
 const pool = require('../config/db');
-const isValidMetric = value =>
-  value !== null &&
-  value !== undefined &&
-  Number.isFinite(Number(value));
-
-const INCIDENT_RULES = [
-  {
-    code: 'HIGH_TEMPERATURE_WARNING',
-    description: 'Nhiệt độ nhà kính vượt ngưỡng an toàn (>25°C).',
-    priority: 'HIGH',
-    condition: metrics => {
-      if (!isValidMetric(metrics.temperature)) return null;
-      return metrics.temperature > 25 && metrics.temperature <= 30;
-    }
-  },
-  {
-    code: 'HIGH_TEMPERATURE_CRITICAL',
-    description: 'Nhiệt độ nhà kính ở mức nguy hiểm (>30°C).',
-    priority: 'CRITICAL',
-    condition: metrics => {
-      if (!isValidMetric(metrics.temperature)) return null;
-      return metrics.temperature > 30;
-    }
-  },
-  {
-    code: 'HIGH_AIR_HUMIDITY',
-    description: 'Độ ẩm không khí vượt ngưỡng 80%.',
-    priority: 'HIGH',
-    condition: metrics => {
-      if (!isValidMetric(metrics.airHumidity)) return null;
-      return metrics.airHumidity > 80;
-    }
-  },
-  {
-    code: 'LOW_AIR_HUMIDITY',
-    description: 'Độ ẩm không khí thấp hơn 50%.',
-    priority: 'HIGH',
-    condition: metrics => {
-      if (!isValidMetric(metrics.airHumidity)) return null;
-      return metrics.airHumidity < 50;
-    }
-  },
-  {
-    code: 'LOW_WATER_TANK',
-    description: 'Mực nước bồn chứa ở mức nguy hiểm (<=15%).',
-    priority: 'CRITICAL',
-    condition: metrics => {
-      if (!isValidMetric(metrics.waterTankLevel)) return null;
-      return metrics.waterTankLevel <= 15;
-    }
-  }
-];
+const { INCIDENT_RULES } = require('../rules/incidentRules');
 
 const getZoneDatabaseId = async (zoneId, client = pool) => {
   const result = await client.query(

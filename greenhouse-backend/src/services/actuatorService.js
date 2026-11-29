@@ -10,7 +10,8 @@ const HARDWARE_CATEGORY_MAP = {
   IRRIGATION_PUMP: 'PUMP',
   VENTILATION_FAN: 'FAN',
   SHADE_NET: 'SHADE_NET',
-  FOG_HEATER: 'FOG_HEATER'
+  FOG_HEATER: 'FOG_HEATER',
+  NUTRIENT_VALVE: 'NUTRIENT_VALVE'
 };
 
 const getActuatorStatus = (actuatorType, action) => {

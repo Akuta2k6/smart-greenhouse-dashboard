@@ -1,4 +1,6 @@
 
+const { EC_TARGET_MAX } = require('./nutrientRules');
+
 const ALLOWED_ACTIONS = ['TURN_ON', 'TURN_OFF'];
 
 const ALLOWED_ACTUATORS = [
@@ -51,6 +53,28 @@ const validateActuatorCommand = (systemState, payload) => {
       errorCode: 'ERR_INVALID_ACTION',
       message: 'Hành động chỉ được phép là TURN_ON hoặc TURN_OFF.'
     };
+  }
+
+  if (actuatorType === 'NUTRIENT_VALVE' && action === 'TURN_ON') {
+    const ecValue = zone.metrics.ecValue;
+
+    if (ecValue === null || ecValue === undefined || !Number.isFinite(Number(ecValue))) {
+      return {
+        valid: false,
+        status: 503,
+        errorCode: 'ERR_EC_DATA_UNAVAILABLE',
+        message: 'Chưa có dữ liệu EC hợp lệ. Không thể mở van dinh dưỡng an toàn.'
+      };
+    }
+
+    if (Number(ecValue) > EC_TARGET_MAX) {
+      return {
+        valid: false,
+        status: 400,
+        errorCode: 'ERR_EC_TOO_HIGH',
+        message: `Không thể mở van dinh dưỡng do EC hiện tại là ${Number(ecValue).toFixed(3)} mS/cm (> ${EC_TARGET_MAX} mS/cm).`
+      };
+    }
   }
 
   if (

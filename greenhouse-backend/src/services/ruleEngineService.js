@@ -43,18 +43,28 @@ const runRuleEngine = async () => {
       if (!telemetry || isTelemetryStale(telemetry.recordedAt)) {
         summary.staleZones.push(zoneId);
 
-        if (
-          systemState.zones[zoneId].actuatorsState.IRRIGATION_PUMP === 'ON'
-        ) {
-          const command = await executeActuatorCommand({
-            zoneId,
-            actuatorType: 'IRRIGATION_PUMP',
-            action: 'TURN_OFF',
-            mode: 'FAILSAFE',
-            reason: 'Telemetry mất kết nối hoặc quá 15 giây.'
-          });
+        for (const actuatorType of ['IRRIGATION_PUMP', 'NUTRIENT_VALVE']) {
+          if (systemState.zones[zoneId].actuatorsState[actuatorType] !== 'ON') {
+            continue;
+          }
 
-          summary.executedCommands.push(command);
+          try {
+            const command = await executeActuatorCommand({
+              zoneId,
+              actuatorType,
+              action: 'TURN_OFF',
+              mode: 'FAILSAFE',
+              reason: 'Telemetry mất kết nối hoặc quá 15 giây.'
+            });
+
+            summary.executedCommands.push(command);
+          } catch (error) {
+            summary.errors.push({
+              zoneId,
+              actuatorType,
+              message: error.message
+            });
+          }
         }
 
         continue;

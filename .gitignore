@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Python cache and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/

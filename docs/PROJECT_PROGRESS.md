@@ -1,15 +1,16 @@
 
 # Smart Strawberry Greenhouse - Project Progress
 
-Last updated: 2026-11-18
+Last updated: 2026-11-29
 
 ## Technology Stack
 
-- Frontend: React, Vite, Tailwind CSS
+- Frontend: React, Vite, Tailwind CSS, Axios, Recharts, Lucide React
 - Backend: Node.js, Express
-- Database: PostgreSQL (planned)
-- Sensor Simulator: Python (planned)
-- Greenhouse Model: Interactive 2D (planned)
+- Database: PostgreSQL 18
+- Sensor Simulator: Python, psycopg, python-dotenv
+- Greenhouse Model: Interactive 2D (implemented)
+- Automated Testing: Node.js built-in test runner, pytest
 
 ## Completed
 
@@ -224,7 +225,7 @@ Develop an API for managing greenhouse incidents and integrating incident data f
 - [x] Incident Controller implemented.
 - [x] Incident API route implemented.
 - [x] API retrieval and filtering implemented.
-- [ ] Frontend incident interface integration verified.
+- [x] Frontend incident interface integration verified in Phase 12.
 
 
 ## Phase 11 – Simulator Scenarios and Automation Testing
@@ -448,11 +449,12 @@ Implemented tests for:
 - [x] Complete Backend automated tests.
 - [x] Convert Simulator scripts into automated tests.
 - [x] Complete Python Simulator automated tests.
-- [ ] Review and update the project README.
-- [ ] Review database migrations and project setup instructions.
+- [x] Review and update the project README.
+- [x] Review migration order and correct the setup instructions by adding `.env.example`.
+- [x] Add root Git ignore rules for Python cache and virtual environments.
 - [ ] Complete the final system audit.
-- [ ] Prepare the final demonstration workflow.
-- [ ] Commit and push the completed Phase 13 changes.
+- [ ] Complete the final demonstration workflow.
+- [ ] Commit and push the documentation and setup improvements.
 
 ### 7. Conclusion
 
@@ -466,15 +468,79 @@ All current automated tests have passed:
 
 The project is currently undergoing its final documentation review and demonstration preparation before the final milestone is completed.
 
-**Current Status: IN PROGRESS – Core validation completed; documentation review and final demo preparation remain.**
+**Current Status: IN PROGRESS – Automated component checks and documentation/setup review completed; final system integration verification and demo preparation remain.**
 
-### Pending
-- Add telemetry history and alerts.
-- Improve Dashboard and charts.
-- Perform end-to-end testing.
+### Pending / Scope Review
+- Complete final end-to-end integration verification.
+- Independently verify early irrigation stop when soil moisture reaches 80% in AUTO mode.
+- Decide whether telemetry history and additional Dashboard charts are required by the course scope; these are not recorded as completed features in this baseline.
 
 ## Git Milestones
 
 - Initial repository: existing Git history.
 - API standardization and actuator error handling: commit completed only after user confirmation.
-- Backend refactoring: pending validation and commit.
+- Backend refactoring: historical commit status not confirmed in this progress file.
+- Phase 10–12: user confirmed commits and pushes completed.
+- Phase 13 documentation/setup updates: pending user commit and push.
+
+
+## Phase 14 – Final System Integration Verification
+
+**Status: IN PROGRESS**
+
+### 1. Objective
+
+Verify the runtime data flow across PostgreSQL, Python Simulator, Backend Rule Engine, and React Dashboard using the current project baseline. Earlier component tests and selected end-to-end scenarios are retained as prior validation evidence; this phase focuses on the live integrated runtime.
+
+### 2. Verified so far (2026-11-29)
+
+- PostgreSQL Windows service `postgresql-x64-18` is running.
+- `greenhouse_app` successfully connected to `smart_greenhouse_db` and executed a database/time query.
+- Backend started successfully at `http://localhost:5000`.
+- Backend restored 15 actuator device states from PostgreSQL.
+- Rule Engine started with a 5-second interval.
+- At initial startup, all three zones were reported stale because no recent telemetry was available; the Rule Engine issued a pump `TURN_OFF` command in `FAILSAFE` mode for Zone 01. The startup log reported `errors: []`. This is consistent with the stale-telemetry safety behavior and is not, by itself, evidence of a backend startup failure.
+- Simulator CLI help was previously verified with seven scenarios; Phase 15 adds five nutrient scenarios, bringing the supported total to twelve: `normal`, `high-temperature`, `high-humidity`, `low-humidity`, `low-water-tank`, `low-soil-moisture`, `soil-moisture-recovered`, `low-ec`, `high-ec`, `critical-high-ec`, `low-ph`, and `high-ph`.
+
+### 3. Pending verification
+
+- Run the Simulator with `normal` and confirm new telemetry is written to PostgreSQL.
+- Confirm `processedZones` becomes non-zero and `staleZones` clears in the Backend log.
+- Confirm the Dashboard receives updated telemetry and actuator/incident states.
+- Run selected abnormal scenarios and verify actuator actions, Incident creation/resolution, and recovery behavior across all components.
+
+**Current Status: IN PROGRESS – Database and Backend startup verified; normal telemetry recovery and live Dashboard integration are pending.**
+
+
+## Phase 15 – Nutrient Valve Rule Engine and Incidents
+
+Status: Implemented in source; runtime/database integration verification pending.
+
+### Business thresholds
+
+- EC target: 1.4 mS/cm; operating band: 1.2–1.8 mS/cm.
+- pH target: 5.8–6.2.
+- EC above 3.0 mS/cm is treated as a critical over-dosing condition.
+
+### Implemented
+
+- Added shared nutrient thresholds in `src/rules/nutrientRules.js`.
+- Added automatic nutrient valve control: open below EC 1.2 mS/cm, close at EC 1.4 mS/cm, and retain state in the 1.2–1.4 hysteresis band.
+- Added FAILSAFE closure and manual-open lockout when EC exceeds 1.8 mS/cm.
+- Added a CRITICAL incident when EC exceeds 3.0 mS/cm.
+- Added HIGH incidents for low/high EC and pH outside 5.8–6.2.
+- Added nutrient valve to actuator manual-override lookup and stale-telemetry FAILSAFE shutdown.
+- Added Simulator scenarios: `low-ec`, `high-ec`, `critical-high-ec`, `low-ph`, `high-ph`.
+- Added unit tests for nutrient valve rules, manual safety validation, and Simulator scenarios.
+
+### Scope limitation
+
+The current project has one on/off nutrient valve, not separate A/B dosing pumps or acid/base pumps. Therefore, pH deviations create incidents only; no automatic pH correction or dilution flush is claimed.
+
+### Validation status
+
+- [x] Backend nutrient rule and Incident condition unit tests (13/13 passed).
+- [x] Python Simulator tests (19/19 passed).
+- [ ] PostgreSQL migration compatibility and command persistence.
+- [ ] End-to-end low EC dosing and high EC FAILSAFE.
+- [ ] End-to-end pH Incident creation and resolution.

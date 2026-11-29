@@ -16,8 +16,8 @@ BASE_SENSOR_STATES = {
         "air_humidity": 52.0,
         "soil_humidity": 55.0,
         "light_lux": 31000.0,
-        "ec_value": 1.85,
-        "ph_value": 5.40
+        "ec_value": 1.65,
+        "ph_value": 5.95
     },
     "SNS-ZONE-03": {
         "temperature": 23.8,
@@ -52,6 +52,21 @@ SCENARIOS = {
     },
     "soil-moisture-recovered": {
         "soil_humidity": 80.0
+    },
+    "low-ec": {
+        "ec_value": 1.0
+    },
+    "high-ec": {
+        "ec_value": 2.2
+    },
+    "critical-high-ec": {
+        "ec_value": 3.2
+    },
+    "low-ph": {
+        "ph_value": 5.4
+    },
+    "high-ph": {
+        "ph_value": 6.8
     }
 }
 

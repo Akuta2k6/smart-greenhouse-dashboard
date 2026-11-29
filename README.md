@@ -241,8 +241,13 @@ Tham số `--scenario` hỗ trợ các giá trị được khai báo trong `SCEN
 | `high-humidity` | Kiểm tra độ ẩm không khí cao |
 | `low-humidity` | Kiểm tra độ ẩm không khí thấp |
 | `low-water-tank` | Kiểm tra mực nước bồn thấp |
-| `low-soil-moisture` | Kiểm tra độ ẩm đất thấp và tưới |
-| `soil-moisture-recovered` | Kiểm tra tình huống độ ẩm đất phục hồi |
+| `low-soil-moisture` | Kiểm tra độ ẩm đất thấp và tự động tưới |
+| `soil-moisture-recovered` | Kiểm tra độ ẩm đất phục hồi |
+| `low-ec` | EC thấp, kiểm tra mở van dinh dưỡng |
+| `high-ec` | EC cao, kiểm tra khóa van và cảnh báo HIGH |
+| `critical-high-ec` | EC vượt 3.0 mS/cm, kiểm tra FAILSAFE và cảnh báo CRITICAL |
+| `low-ph` | pH thấp, kiểm tra Incident dinh dưỡng |
+| `high-ph` | pH cao, kiểm tra Incident dinh dưỡng |
 
 Ví dụ chạy kịch bản nhiệt độ cao:
 
@@ -346,6 +351,30 @@ python -m pytest .\simulator -v
 8. Chạy `normal` hoặc `soil-moisture-recovered` để quan sát dữ liệu phục hồi và Incident được resolve khi điều kiện tương ứng không còn.
 
 Mỗi lần chỉ chạy một tiến trình Simulator để tránh nhiều nguồn cùng ghi telemetry ngoài ý muốn. Kết quả demo phụ thuộc trạng thái thiết bị, cooldown, thời gian chạy và dữ liệu đang có trong database.
+
+## 12.1. Quy tắc van dinh dưỡng và cảnh báo EC/pH
+
+Van `NUTRIENT_VALVE` được điều khiển tự động dựa trên EC:
+
+| Điều kiện EC | Hành động |
+|---|---|
+| EC < 1.2 mS/cm | Mở van dinh dưỡng ở chế độ AUTO |
+| EC từ 1.2 đến dưới 1.4 mS/cm | Giữ nguyên trạng thái van (vùng trễ) |
+| EC >= 1.4 mS/cm khi van đang mở | Đóng van ở chế độ AUTO |
+| EC > 1.8 mS/cm khi van đang mở | Đóng van bằng FAILSAFE và khóa lệnh mở mới |
+| EC > 3.0 mS/cm | Tạo Incident CRITICAL; van bị khóa bằng FAILSAFE nếu đang mở |
+
+Incident dinh dưỡng:
+
+- EC < 1.2 mS/cm: `LOW_NUTRIENT_EC` (HIGH).
+- EC > 1.8 và <= 3.0 mS/cm: `HIGH_NUTRIENT_EC` (HIGH).
+- EC > 3.0 mS/cm: `CRITICAL_NUTRIENT_EC` (CRITICAL).
+- pH < 5.8: `LOW_NUTRIENT_PH` (HIGH).
+- pH > 6.2: `HIGH_NUTRIENT_PH` (HIGH).
+
+Khi telemetry mất kết nối hoặc quá 15 giây, nếu van dinh dưỡng đang mở, Rule Engine đóng van bằng FAILSAFE. Lệnh mở van thủ công cũng bị từ chối nếu EC không có dữ liệu hợp lệ hoặc EC > 1.8 mS/cm.
+
+**Giới hạn mô phỏng:** Van hiện tại chỉ đóng/mở dòng dung dịch dinh dưỡng theo EC. Hệ thống chưa có bơm định lượng A/B hoặc bơm acid/base, vì vậy pH chỉ tạo Incident, không được tự động điều chỉnh. Chức năng xả pha loãng khi EC > 3.0 mS/cm cũng chưa triển khai do chưa có van/bơm xả riêng.
 
 ## 13. Giới hạn và phạm vi hiện tại
 

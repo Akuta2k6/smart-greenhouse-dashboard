@@ -68,7 +68,7 @@ export default function App() {
     VENTILATION_FAN: { name: 'Quạt thông gió đối lưu', pin: 'GPIO 26' },
     SHADE_NET: { name: 'Lưới che nắng tự động', pin: 'GPIO 27' },
     FOG_HEATER: { name: 'Bộ phun sương / tạo ẩm', pin: 'GPIO 14' },
-    NUTRIENT_VALVE: { name: 'Van châm phân tự động (EC/pH)', pin: 'GPIO 32' }
+    NUTRIENT_VALVE: { name: 'Van châm dinh dưỡng (EC)', pin: 'GPIO 32' }
   };
 
   const [actuatorsByZone, setActuatorsByZone] = useState({});
@@ -296,6 +296,20 @@ export default function App() {
         ? 'Chưa có dữ liệu mực nước bồn. Không thể kích hoạt bơm tưới.'
         : 'Mực nước bồn chứa dưới 15%. Không thể kích hoạt bơm tưới!');
       return;
+    }
+
+    if (actuatorKey === 'NUTRIENT_VALVE' && targetAction === 'TURN_ON') {
+      const ecValue = zonesData[selectedZone]?.ec;
+
+      if (ecValue === null || ecValue === undefined || !Number.isFinite(Number(ecValue))) {
+        alert('Chưa có dữ liệu EC hợp lệ. Không thể mở van dinh dưỡng an toàn.');
+        return;
+      }
+
+      if (Number(ecValue) > 1.8) {
+        alert(`EC hiện tại là ${Number(ecValue).toFixed(3)} mS/cm, vượt ngưỡng 1.8 mS/cm. Hệ thống khóa van dinh dưỡng.`);
+        return;
+      }
     }
 
     const busyKey = `${selectedZone}:${actuatorKey}`;

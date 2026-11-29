@@ -1,0 +1,17 @@
+const EC_DOSING_START = 1.2;
+const EC_DOSING_STOP = 1.4;
+const EC_TARGET_MIN = 1.2;
+const EC_TARGET_MAX = 1.8;
+const EC_CRITICAL_HIGH = 3.0;
+const PH_TARGET_MIN = 5.8;
+const PH_TARGET_MAX = 6.2;
+
+module.exports = {
+  EC_DOSING_START,
+  EC_DOSING_STOP,
+  EC_TARGET_MIN,
+  EC_TARGET_MAX,
+  EC_CRITICAL_HIGH,
+  PH_TARGET_MIN,
+  PH_TARGET_MAX
+};

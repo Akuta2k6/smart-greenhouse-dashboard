@@ -64,7 +64,7 @@ def test_sensor_scenarios(scenario, sensor, expected):
         if reading["device_code"] == "SNS-ZONE-01"
     )
 
-    assert abs(zone_one[sensor] - expected) <= simulator.SENSOR_VARIATIONS[sensor]
+    assert abs(zone_one[sensor] - expected) <= simulator.SENSOR_VARIATIONS[sensor] + 1e-9
 
 
 def test_low_water_tank_scenario():
@@ -102,3 +102,25 @@ def test_normal_scenario_resets_sensor_states():
     )
 
     assert abs(zone_one["temperature"] - 23.5) <= simulator.SENSOR_VARIATIONS["temperature"]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "sensor", "expected"),
+    [
+        ("low-ec", "ec_value", 1.0),
+        ("high-ec", "ec_value", 2.2),
+        ("critical-high-ec", "ec_value", 3.2),
+        ("low-ph", "ph_value", 5.4),
+        ("high-ph", "ph_value", 6.8)
+    ]
+)
+def test_nutrient_scenarios(scenario, sensor, expected):
+    simulator.set_scenario(scenario)
+    readings = simulator.generate_readings()
+
+    zone_one = next(
+        reading for reading in readings
+        if reading["device_code"] == "SNS-ZONE-01"
+    )
+
+    assert abs(zone_one[sensor] - expected) <= simulator.SENSOR_VARIATIONS[sensor] + 1e-9
