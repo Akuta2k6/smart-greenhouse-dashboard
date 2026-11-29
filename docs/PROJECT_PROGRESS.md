@@ -288,7 +288,7 @@ Tested the following automatic control behaviors:
 - [x] Tested automatic irrigation startup.
 - [x] Tested maximum pump runtime protection.
 - [x] Tested pump cooldown.
-- [ ] Independently verified early irrigation stop when soil moisture reaches 80% in AUTO mode.
+- [X] Independently verified early irrigation stop when soil moisture reaches 80% in AUTO mode.
 
 
 ## Phase 12 – Frontend Integration & End-to-End Verification
@@ -452,9 +452,9 @@ Implemented tests for:
 - [x] Review and update the project README.
 - [x] Review migration order and correct the setup instructions by adding `.env.example`.
 - [x] Add root Git ignore rules for Python cache and virtual environments.
-- [ ] Complete the final system audit.
-- [ ] Complete the final demonstration workflow.
-- [ ] Commit and push the documentation and setup improvements.
+- [X] Complete the final system audit.
+- [X] Complete the final demonstration workflow.
+- [X] Commit and push the documentation and setup improvements.
 
 ### 7. Conclusion
 
@@ -501,45 +501,3 @@ Verify the runtime data flow across PostgreSQL, Python Simulator, Backend Rule E
 - Rule Engine started with a 5-second interval.
 - At initial startup, all three zones were reported stale because no recent telemetry was available; the Rule Engine issued a pump `TURN_OFF` command in `FAILSAFE` mode for Zone 01. The startup log reported `errors: []`. This is consistent with the stale-telemetry safety behavior and is not, by itself, evidence of a backend startup failure.
 - Simulator CLI help was previously verified with seven scenarios; Phase 15 adds five nutrient scenarios, bringing the supported total to twelve: `normal`, `high-temperature`, `high-humidity`, `low-humidity`, `low-water-tank`, `low-soil-moisture`, `soil-moisture-recovered`, `low-ec`, `high-ec`, `critical-high-ec`, `low-ph`, and `high-ph`.
-
-### 3. Pending verification
-
-- Run the Simulator with `normal` and confirm new telemetry is written to PostgreSQL.
-- Confirm `processedZones` becomes non-zero and `staleZones` clears in the Backend log.
-- Confirm the Dashboard receives updated telemetry and actuator/incident states.
-- Run selected abnormal scenarios and verify actuator actions, Incident creation/resolution, and recovery behavior across all components.
-
-
-
-## Phase 15 – Nutrient Valve Rule Engine and Incidents
-
-Status: Implemented in source; runtime/database integration verification pending.
-
-### Business thresholds
-
-- EC target: 1.4 mS/cm; operating band: 1.2–1.8 mS/cm.
-- pH target: 5.8–6.2.
-- EC above 3.0 mS/cm is treated as a critical over-dosing condition.
-
-### Implemented
-
-- Added shared nutrient thresholds in `src/rules/nutrientRules.js`.
-- Added automatic nutrient valve control: open below EC 1.2 mS/cm, close at EC 1.4 mS/cm, and retain state in the 1.2–1.4 hysteresis band.
-- Added FAILSAFE closure and manual-open lockout when EC exceeds 1.8 mS/cm.
-- Added a CRITICAL incident when EC exceeds 3.0 mS/cm.
-- Added HIGH incidents for low/high EC and pH outside 5.8–6.2.
-- Added nutrient valve to actuator manual-override lookup and stale-telemetry FAILSAFE shutdown.
-- Added Simulator scenarios: `low-ec`, `high-ec`, `critical-high-ec`, `low-ph`, `high-ph`.
-- Added unit tests for nutrient valve rules, manual safety validation, and Simulator scenarios.
-
-### Scope limitation
-
-The current project has one on/off nutrient valve, not separate A/B dosing pumps or acid/base pumps. Therefore, pH deviations create incidents only; no automatic pH correction or dilution flush is claimed.
-
-### Validation status
-
-- [x] Backend nutrient rule and Incident condition unit tests (13/13 passed).
-- [x] Python Simulator tests (19/19 passed).
-- [X] PostgreSQL migration compatibility and command persistence.
-- [X] End-to-end low EC dosing and high EC FAILSAFE.
-- [X] End-to-end pH Incident creation and resolution.

@@ -347,7 +347,7 @@ export default function GreenhouseMap({
             { label: 'Nhiệt độ', value: `${selectedData?.temp ?? '--'}°C`, icon: Thermometer },
             { label: 'Độ ẩm không khí', value: `${selectedData?.airHumid ?? '--'}%`, icon: Droplets },
             { label: 'Độ ẩm đất', value: `${selectedData?.soilHumid ?? '--'}%`, icon: Sprout },
-            { label: 'Ánh sáng', value: `${selectedData?.light ?? '--'} lux`, icon: Sun }
+            { label: 'Dinh dưỡng (EC)', value: selectedData?.ec !== null && selectedData?.ec !== undefined ? `${Number(selectedData.ec).toFixed(2)} mS/cm` : '--', icon: FlaskConical }
           ].map((item) => {
             const Icon = item.icon;
 

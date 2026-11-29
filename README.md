@@ -8,10 +8,11 @@ Dự án triển khai theo mô hình phần mềm: Python Simulator tạo dữ l
 
 - **Giám sát môi trường:** Theo dõi nhiệt độ, độ ẩm không khí, độ ẩm đất, ánh sáng, EC, pH và mực nước bồn.
 - **Quản lý khu vực:** Theo dõi 3 khu vực trồng dâu tây trên Dashboard và sơ đồ nhà kính 2D.
-- **Điều khiển thiết bị:** Theo dõi và điều khiển các thiết bị chấp hành như máy bơm, quạt thông gió, lưới che, thiết bị sưởi, van và các thiết bị mô phỏng khác.
+- **Zone Details:** Hiển thị nhiệt độ, độ ẩm không khí, độ ẩm đất và chỉ số dinh dưỡng EC của khu vực đang chọn.
+- **Quản lý thiết bị chấp hành:** Theo dõi và điều khiển máy bơm tưới, quạt thông gió, lưới che nắng, máy sưởi nhà kính và van châm dinh dưỡng.
 - **Rule Engine:** Tự động đưa ra lệnh điều khiển dựa trên telemetry và trạng thái thiết bị.
-- **Incident Management:** Ghi nhận sự cố theo mức độ HIGH/CRITICAL, hiển thị trạng thái và tự động cập nhật khi điều kiện sự cố không còn.
-- **Failsafe và ưu tiên lệnh:** Bảo vệ hệ thống trong các tình huống như mực nước thấp hoặc máy bơm chạy quá thời gian cho phép.
+- **Incident Management:** Ghi nhận sự cố môi trường và dinh dưỡng theo mức độ HIGH/CRITICAL, hiển thị trạng thái và tự động cập nhật khi điều kiện sự cố không còn.
+- **Failsafe và ưu tiên lệnh:** Bảo vệ hệ thống trong các tình huống như telemetry mất kết nối, mực nước thấp, máy bơm chạy quá thời gian cho phép hoặc EC vượt ngưỡng an toàn.
 - **Simulator:** Sinh dữ liệu cảm biến định kỳ 5 giây và hỗ trợ nhiều kịch bản môi trường để kiểm thử.
 
 ## 2. Công nghệ sử dụng
@@ -243,9 +244,9 @@ Tham số `--scenario` hỗ trợ các giá trị được khai báo trong `SCEN
 | `low-water-tank` | Kiểm tra mực nước bồn thấp |
 | `low-soil-moisture` | Kiểm tra độ ẩm đất thấp và tự động tưới |
 | `soil-moisture-recovered` | Kiểm tra độ ẩm đất phục hồi |
-| `low-ec` | EC thấp, kiểm tra mở van dinh dưỡng |
-| `high-ec` | EC cao, kiểm tra khóa van và cảnh báo HIGH |
-| `critical-high-ec` | EC vượt 3.0 mS/cm, kiểm tra FAILSAFE và cảnh báo CRITICAL |
+| `low-ec` | EC thấp, kiểm tra mở van dinh dưỡng và Incident |
+| `high-ec` | EC cao, kiểm tra đóng/khóa van và Incident HIGH |
+| `critical-high-ec` | EC vượt 3.0 mS/cm, kiểm tra FAILSAFE và Incident CRITICAL |
 | `low-ph` | pH thấp, kiểm tra Incident dinh dưỡng |
 | `high-ph` | pH cao, kiểm tra Incident dinh dưỡng |
 
@@ -259,37 +260,57 @@ Muốn đổi kịch bản, dừng tiến trình Simulator hiện tại bằng `
 
 ## 9. Quy tắc điều khiển và Incident
 
+Các quy tắc điều khiển thiết bị và điều kiện phát hiện Incident được đánh giá từ telemetry. Đây là hai nhóm logic liên quan nhưng độc lập: một điều kiện có thể tạo Incident mà chưa cần kích hoạt thiết bị chấp hành.
+
 ### 9.1. Rule Engine — điều khiển thiết bị
 
-Các ngưỡng được xác minh trong `greenhouse-backend/src/rules/greenhouseRuleEngine.js`:
+| Thiết bị | Điều kiện telemetry | Hành động |
+|---|---|---|
+| Máy bơm tưới (`IRRIGATION_PUMP`) | Độ ẩm đất <60% và mực nước >15% | Bật máy bơm nếu máy bơm chưa ON |
+| Máy bơm tưới (`IRRIGATION_PUMP`) | Độ ẩm đất ≥80% và máy bơm đang ON | Tắt máy bơm |
+| Máy bơm tưới (`IRRIGATION_PUMP`) | Mực nước ≤15% và máy bơm đang ON | Tắt máy bơm bằng chế độ FAILSAFE |
+| Máy bơm tưới (`IRRIGATION_PUMP`) | Máy bơm chạy liên tục quá 120 giây | Tắt máy bơm bằng FAILSAFE |
+| Quạt thông gió (`VENTILATION_FAN`) | Nhiệt độ >30°C hoặc độ ẩm không khí >80% | Bật quạt thông gió |
+| Quạt thông gió (`VENTILATION_FAN`) | Nhiệt độ ≤25°C và độ ẩm không khí ≤75% | Tắt quạt nếu đang ON |
+| Lưới che nắng (`SHADE_NET`) | Nhiệt độ >30°C | Mở lưới che |
+| Lưới che nắng (`SHADE_NET`) | Nhiệt độ ≤25°C | Đóng lưới che |
+| Máy sưởi nhà kính (`FOG_HEATER`) | Nhiệt độ <18°C | Bật máy sưởi |
+| Máy sưởi nhà kính (`FOG_HEATER`) | Nhiệt độ ≥20°C | Tắt máy sưởi nếu đang ON |
+| Van châm dinh dưỡng (`NUTRIENT_VALVE`) | EC <1.2 mS/cm | Mở van ở chế độ AUTO |
+| Van châm dinh dưỡng (`NUTRIENT_VALVE`) | EC từ 1.2 đến dưới 1.4 mS/cm | Giữ nguyên trạng thái van (vùng trễ) |
+| Van châm dinh dưỡng (`NUTRIENT_VALVE`) | EC ≥1.4 mS/cm và van đang mở | Đóng van ở chế độ AUTO |
+| Van châm dinh dưỡng (`NUTRIENT_VALVE`) | EC >1.8 mS/cm và van đang mở | Đóng van bằng FAILSAFE và khóa lệnh mở mới |
+| Van châm dinh dưỡng (`NUTRIENT_VALVE`) | EC >3.0 mS/cm | Tạo Incident CRITICAL; van bị khóa bằng FAILSAFE nếu đang mở |
+| Các thiết bị chấp hành | Telemetry của khu vực mất kết nối hoặc quá 15 giây | Áp dụng FAILSAFE theo quy tắc an toàn của thiết bị |
 
-| Điều kiện telemetry | Hành động tự động |
-|---|---|
-| Độ ẩm đất <60% và mực nước >15% | Bật máy bơm nếu máy bơm chưa ON |
-| Độ ẩm đất ≥80% và máy bơm đang ON | Tắt máy bơm |
-| Mực nước ≤15% và máy bơm đang ON | Tắt máy bơm bằng chế độ FAILSAFE |
-| Nhiệt độ >30°C hoặc độ ẩm không khí >80% | Bật quạt thông gió |
-| Nhiệt độ ≤25°C và độ ẩm không khí ≤75% | Tắt quạt nếu đang ON |
-| Nhiệt độ >30°C | Mở lưới che |
-| Nhiệt độ ≤25°C | Đóng lưới che |
-| Nhiệt độ <18°C | Bật thiết bị sưởi |
-| Nhiệt độ ≥20°C | Tắt thiết bị sưởi nếu đang ON |
+Van dinh dưỡng sử dụng EC để quyết định đóng/mở. pH hiện được theo dõi để phát hiện bất thường và tạo Incident, chưa được dùng để tự động điều chỉnh thiết bị.
 
 ### 9.2. Incident Management — phát hiện sự cố
 
-Các điều kiện tạo Incident được xác minh trong `greenhouse-backend/src/services/incidentService.js`:
-
-| Điều kiện | Priority |
-|---|---|
-| Nhiệt độ >25°C và ≤30°C | HIGH |
-| Nhiệt độ >30°C | CRITICAL |
-| Độ ẩm không khí >80% | HIGH |
-| Độ ẩm không khí <50% | HIGH |
-| Mực nước bồn ≤15% | CRITICAL |
+| Yếu tố | Điều kiện | Priority |
+|---|---|---|---|
+| Nhiệt độ | >25°C và ≤30°C | HIGH |
+| Nhiệt độ | >30°C | CRITICAL |
+| Độ ẩm không khí | >80% | HIGH |
+| Độ ẩm không khí | <50% | HIGH |
+| Mực nước bồn | ≤15% | CRITICAL |
+| EC | <1.2 mS/cm | HIGH |
+| EC | >1.8 và ≤3.0 mS/cm | HIGH |
+| EC | >3.0 mS/cm | CRITICAL |
+| pH | <5.8 | HIGH |
+| pH | >6.2 | HIGH |
 
 Incident mới được tạo với trạng thái `OPEN`. Khi điều kiện tương ứng không còn đúng, Incident đang `OPEN` hoặc `IN_PROGRESS` được chuyển sang `RESOLVED`. Nếu giá trị metric bị thiếu hoặc không hợp lệ, hệ thống không xem đó là điều kiện đã phục hồi.
 
-**Lưu ý:** Ngưỡng Incident và ngưỡng điều khiển thiết bị là hai nhóm quy tắc khác nhau. Ví dụ, nhiệt độ trên 25°C đã tạo Incident HIGH, nhưng quạt chỉ được bật khi nhiệt độ trên 30°C (hoặc độ ẩm không khí trên 80%).
+**Lưu ý:** Ngưỡng Incident và ngưỡng điều khiển thiết bị là hai nhóm quy tắc khác nhau. Ví dụ, nhiệt độ trên 25°C đã tạo Incident HIGH, nhưng quạt chỉ được bật khi nhiệt độ trên 30°C hoặc độ ẩm không khí trên 80%. Tương tự, pH bất thường tạo Incident nhưng chưa kích hoạt điều chỉnh pH tự động.
+
+### 9.3. Failsafe và ưu tiên lệnh
+
+- Các lệnh `FAILSAFE` được ưu tiên hơn lệnh điều khiển thông thường và có thể thực hiện ngay cả khi thiết bị đang trong thời gian `MANUAL_OVERRIDE`.
+- `MANUAL_OVERRIDE` có thời hạn 15 phút; các lệnh AUTO thông thường có thể bị bỏ qua trong thời gian này.
+- Máy bơm được bảo vệ khi mực nước ≤15% hoặc thời gian chạy liên tục vượt 120 giây.
+- Van dinh dưỡng không được mở thủ công nếu EC không có dữ liệu hợp lệ hoặc EC >1.8 mS/cm.
+- Khi telemetry mất kết nối hoặc quá 15 giây, Rule Engine áp dụng FAILSAFE theo quy tắc an toàn của thiết bị.
 
 ## 10. API hiện có
 
@@ -345,40 +366,23 @@ python -m pytest .\simulator -v
 2. Khởi động Backend và chờ thông báo server sẵn sàng.
 3. Khởi động Frontend, mở Dashboard trên trình duyệt.
 4. Khởi động Simulator với `normal`, kiểm tra telemetry của 3 khu vực.
-5. Dừng Simulator và chạy `high-temperature`; quan sát Incident nhiệt độ và trạng thái quạt/lưới che.
+5. Chạy `high-temperature`; quan sát Incident nhiệt độ và trạng thái quạt/lưới che.
 6. Chạy `low-water-tank`; quan sát Incident CRITICAL và cơ chế bảo vệ máy bơm khi điều kiện áp dụng.
 7. Chạy `low-soil-moisture`; quan sát quy tắc tưới khi mực nước đáp ứng điều kiện.
-8. Chạy `normal` hoặc `soil-moisture-recovered` để quan sát dữ liệu phục hồi và Incident được resolve khi điều kiện tương ứng không còn.
+8. Chạy `low-ec`; quan sát van dinh dưỡng và Incident EC thấp.
+9. Chạy `critical-high-ec`; quan sát FAILSAFE và Incident EC CRITICAL.
+10. Chạy `low-ph` hoặc `high-ph`; quan sát Incident pH.
+11. Chạy `normal` hoặc `soil-moisture-recovered` để quan sát dữ liệu phục hồi và Incident được resolve khi điều kiện tương ứng không còn.
 
 Mỗi lần chỉ chạy một tiến trình Simulator để tránh nhiều nguồn cùng ghi telemetry ngoài ý muốn. Kết quả demo phụ thuộc trạng thái thiết bị, cooldown, thời gian chạy và dữ liệu đang có trong database.
 
-## 12.1. Quy tắc van dinh dưỡng và cảnh báo EC/pH
-
-Van `NUTRIENT_VALVE` được điều khiển tự động dựa trên EC:
-
-| Điều kiện EC | Hành động |
-|---|---|
-| EC < 1.2 mS/cm | Mở van dinh dưỡng ở chế độ AUTO |
-| EC từ 1.2 đến dưới 1.4 mS/cm | Giữ nguyên trạng thái van (vùng trễ) |
-| EC >= 1.4 mS/cm khi van đang mở | Đóng van ở chế độ AUTO |
-| EC > 1.8 mS/cm khi van đang mở | Đóng van bằng FAILSAFE và khóa lệnh mở mới |
-| EC > 3.0 mS/cm | Tạo Incident CRITICAL; van bị khóa bằng FAILSAFE nếu đang mở |
-
-Incident dinh dưỡng:
-
-- EC < 1.2 mS/cm: `LOW_NUTRIENT_EC` (HIGH).
-- EC > 1.8 và <= 3.0 mS/cm: `HIGH_NUTRIENT_EC` (HIGH).
-- EC > 3.0 mS/cm: `CRITICAL_NUTRIENT_EC` (CRITICAL).
-- pH < 5.8: `LOW_NUTRIENT_PH` (HIGH).
-- pH > 6.2: `HIGH_NUTRIENT_PH` (HIGH).
-
-Khi telemetry mất kết nối hoặc quá 15 giây, nếu van dinh dưỡng đang mở, Rule Engine đóng van bằng FAILSAFE. Lệnh mở van thủ công cũng bị từ chối nếu EC không có dữ liệu hợp lệ hoặc EC > 1.8 mS/cm.
-
-**Giới hạn mô phỏng:** Van hiện tại chỉ đóng/mở dòng dung dịch dinh dưỡng theo EC. Hệ thống chưa có bơm định lượng A/B hoặc bơm acid/base, vì vậy pH chỉ tạo Incident, không được tự động điều chỉnh. Chức năng xả pha loãng khi EC > 3.0 mS/cm cũng chưa triển khai do chưa có van/bơm xả riêng.
-
 ## 13. Giới hạn và phạm vi hiện tại
 
-- Đây là hệ thống mô phỏng phần mềm; dữ liệu cảm biến được sinh bởi Python Simulator.
+- Đây là hệ thống mô phỏng phần mềm; dữ liệu cảm biến được sinh bởi Python Simulator, không phải dữ liệu từ cảm biến vật lý.
+- Hệ thống mô phỏng 3 khu vực, mỗi khu vực có một Sensor Node. Các thông số telemetry gồm nhiệt độ, độ ẩm không khí, độ ẩm đất, ánh sáng, EC, pH và mực nước bồn.
+- Các thiết bị chấp hành được quản lý gồm máy bơm tưới, quạt thông gió, lưới che nắng, máy sưởi nhà kính và van châm dinh dưỡng.
+- Zone Details hiển thị nhiệt độ, độ ẩm không khí, độ ẩm đất và EC của khu vực đang chọn; dữ liệu ánh sáng vẫn được mô phỏng và lưu trữ.
+- Van dinh dưỡng chỉ đóng/mở dòng dung dịch theo EC. Hệ thống chưa có bơm định lượng dung dịch A/B, bơm acid/base hoặc thiết bị xả pha loãng; vì vậy pH chỉ tạo Incident, không tự động điều chỉnh.
 - Các API được liệt kê ở trên là những route đã xác minh trong router hiện tại.
 - README không mô tả chức năng đăng nhập/JWT là tính năng đã hoàn thành vì chưa xác minh được endpoint xác thực ở Backend.
 - Các ngưỡng trong tài liệu phản ánh logic đang có trong Rule Engine và Incident Service; nếu mã nguồn thay đổi, cần cập nhật lại tài liệu tương ứng.
