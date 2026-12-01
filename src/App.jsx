@@ -1,29 +1,60 @@
-import React, { useState, useEffect } from 'react';
-import apiClient, { getTelemetryLatest } from './services/api';
-import { 
-  Thermometer, 
-  Droplet, 
-  Sun, 
-  Activity, 
-  AlertTriangle, 
-  Power, 
-  ShieldAlert, 
-  Layers, 
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  getTelemetryLatest,
+  getTelemetryHistory,
+  getZoneActuators,
+  getZoneThresholds,
+  updateZoneThresholds,
+  getIncidents,
+  resolveIncident,
+  controlActuator
+} from './services/api';
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  Legend
+} from 'recharts';
+import {
+  Thermometer,
+  Droplet,
+  Sun,
+  Activity,
+  AlertTriangle,
+  Power,
+  ShieldAlert,
+  Layers,
   Wifi,
   WifiOff,
   Sliders,
-  AlertOctagon
+  AlertOctagon,
+  CheckCircle2,
+  Save
 } from 'lucide-react';
+
+const ZONE_IDS = [
+  'ZONE-STRAWBERRY-01',
+  'ZONE-STRAWBERRY-02',
+  'ZONE-STRAWBERRY-03'
+];
+
+const DEFAULT_ACTUATORS = {
+  IRRIGATION_PUMP: { name: 'Bơm tưới nhỏ giọt', status: false, mode: 'AUTO', pin: 'ACT-PUMP' },
+  VENTILATION_FAN: { name: 'Quạt thông gió đối lưu', status: false, mode: 'AUTO', pin: 'ACT-FAN' },
+  SHADE_NET: { name: 'Lưới che nắng tự động', status: false, mode: 'AUTO', pin: 'ACT-SHADE' }
+};
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('overview');
-  // Ánh xạ sang mã Zone chuẩn theo API Contract (Ví dụ: ZONE-STRAWBERRY-01)
   const [selectedZone, setSelectedZone] = useState('ZONE-STRAWBERRY-01');
   const [isOnline, setIsOnline] = useState(true);
-  const [waterTankLevel, setWaterTankLevel] = useState(12.0); // % Bồn nước
+  const [waterTankLevel, setWaterTankLevel] = useState(12.0);
   const [loadingApi, setLoadingApi] = useState(false);
 
-  // Danh sách các vùng chuẩn theo tài liệu API Contract[cite: 5]
   const [zonesData, setZonesData] = useState({
     'ZONE-STRAWBERRY-01': {
       name: 'Khu 1 - Dâu Hana (Nhật Bản)',
@@ -57,31 +88,72 @@ export default function App() {
     }
   });
 
-  // Trạng thái thiết bị chấp hành (Actuators khớp với API Contract)[cite: 5]
-  const [actuators, setActuators] = useState({
-    IRRIGATION_PUMP: { name: 'Bơm tưới nhỏ giọt', status: false, mode: 'AUTO', pin: 'GPIO 25' },
-    VENTILATION_FAN: { name: 'Quạt thông gió đối lưu', status: true, mode: 'AUTO', pin: 'GPIO 26' },
-    SHADE_NET: { name: 'Lưới che nắng tự động', status: true, mode: 'AUTO', pin: 'GPIO 27' },
-    FOG_HEATER: { name: 'Đèn sưởi sương mù', status: false, mode: 'AUTO', pin: 'GPIO 14' },
-    NUTRIENT_VALVE: { name: 'Van châm phân tự động (EC/pH)', status: false, mode: 'AUTO', pin: 'GPIO 32' }
+  const [actuators, setActuators] = useState(DEFAULT_ACTUATORS);
+  const [historyData, setHistoryData] = useState([]);
+  const [incidents, setIncidents] = useState([]);
+  const [thresholds, setThresholds] = useState({
+    tempOptimalMin: 18,
+    tempOptimalMax: 25,
+    tempCriticalHigh: 30,
+    soilHumidMin: 60,
+    soilHumidMax: 80,
+    targetEc: 1.5,
+    targetPhMin: 5.5,
+    targetPhMax: 6.5
   });
+  const [savingThresholds, setSavingThresholds] = useState(false);
 
-  // Nhật ký sự cố và mã lỗi chi tiết[cite: 5]
-  const [incidents, setIncidents] = useState([
-    { id: 1, code: 'ERR_WATER_TANK_DEPLETED', title: 'Mức nước bồn chứa thấp nguy hiểm', zone: 'Hệ thống chung', time: '5 phút trước', severity: 'CRITICAL', status: 'Active', message: 'Mức nước hiện tại 12.0% (< 15%). Rơ-le bơm tưới đã bị khóa tự động để bảo vệ phần cứng.' },
-    { id: 2, code: 'ERR_HIGH_TEMP_WARNING', title: 'Cảnh báo nhiệt độ vượt ngưỡng', zone: 'Khu 2', time: '25 phút trước', severity: 'WARNING', message: 'Nhiệt độ Khu 2 đạt 29.2°C. Quạt thông gió đã được kích hoạt tăng cường công suất.' },
-    { id: 3, code: 'INFO_CYCLE_COMPLETE', title: 'Hoàn thành chu kỳ tưới dinh dưỡng', zone: 'Khu 1', time: '1 giờ trước', message: 'Hệ thống đã tự động cấp nước và dung dịch EC 1.4 mS/cm trong 10 phút.' },
-    { id: 4, code: 'ERR_SENSOR_TIMEOUT', title: 'Mất kết nối tạm thời cảm biến pH', zone: 'Khu 3', time: '3 giờ trước', message: 'Cảm biến phản hồi chậm > 3000ms. Đã tự động khởi động lại giao thức I2C thành công.' }
-  ]);
+  const fetchSelectedZoneDetails = useCallback(async (zoneId) => {
+    try {
+      const [actRes, histRes, incRes] = await Promise.allSettled([
+        getZoneActuators(zoneId),
+        getTelemetryHistory(zoneId, 24),
+        getIncidents()
+      ]);
 
-  // 1. GỌI API LẤY TELEMETRY MỚI NHẤT (GET /greenhouse/zones/{zoneId}/telemetry/latest)[cite: 5]
+      if (actRes.status === 'fulfilled' && actRes.value?.success && actRes.value.data) {
+        const dbAct = actRes.value.data;
+        setActuators({
+          IRRIGATION_PUMP: {
+            ...DEFAULT_ACTUATORS.IRRIGATION_PUMP,
+            status: Boolean(dbAct.IRRIGATION_PUMP?.isOn),
+            mode: dbAct.IRRIGATION_PUMP?.mode || 'AUTO'
+          },
+          VENTILATION_FAN: {
+            ...DEFAULT_ACTUATORS.VENTILATION_FAN,
+            status: Boolean(dbAct.VENTILATION_FAN?.isOn),
+            mode: dbAct.VENTILATION_FAN?.mode || 'AUTO'
+          },
+          SHADE_NET: {
+            ...DEFAULT_ACTUATORS.SHADE_NET,
+            status: Boolean(dbAct.SHADE_NET?.isOn),
+            mode: dbAct.SHADE_NET?.mode || 'AUTO'
+          }
+        });
+      }
+
+      if (histRes.status === 'fulfilled' && histRes.value?.success && Array.isArray(histRes.value.data)) {
+        setHistoryData(
+          histRes.value.data.map((item) => ({
+            ...item,
+            timeLabel: new Date(item.recordedAt).toLocaleTimeString('vi-VN', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit'
+            })
+          }))
+        );
+      }
+
+      if (incRes.status === 'fulfilled' && incRes.value?.success && Array.isArray(incRes.value.data)) {
+        setIncidents(incRes.value.data);
+      }
+    } catch (error) {
+      console.error('Lỗi đồng bộ chi tiết khu vực:', error.message);
+    }
+  }, []);
+
   useEffect(() => {
-    const zoneIds = [
-      'ZONE-STRAWBERRY-01',
-      'ZONE-STRAWBERRY-02',
-      'ZONE-STRAWBERRY-03'
-    ];
-
     let cancelled = false;
     let timeoutId;
     let firstLoad = true;
@@ -93,7 +165,7 @@ export default function App() {
 
       try {
         const results = await Promise.allSettled(
-          zoneIds.map(async (zoneId) => {
+          ZONE_IDS.map(async (zoneId) => {
             const response = await getTelemetryLatest(zoneId);
             return { zoneId, response };
           })
@@ -103,20 +175,14 @@ export default function App() {
 
         const validUpdates = results.flatMap((result) => {
           if (result.status !== 'fulfilled') return [];
-
           const { zoneId, response } = result.value;
-
-          if (!response?.success || !response.data?.metrics) {
-            return [];
-          }
-
+          if (!response?.success || !response.data?.metrics) return [];
           return [{ zoneId, data: response.data }];
         });
 
         if (validUpdates.length > 0) {
           setZonesData((prev) => {
             const updated = { ...prev };
-
             validUpdates.forEach(({ zoneId, data }) => {
               updated[zoneId] = {
                 ...prev[zoneId],
@@ -130,20 +196,27 @@ export default function App() {
                 ph: data.metrics.phValue
               };
             });
-
             return updated;
           });
 
-          setWaterTankLevel(
-            validUpdates[0].data.metrics.waterTankLevel
-          );
+          const tankUpdate = validUpdates
+            .filter(
+              (u) =>
+                u.data.metrics.waterTankLevel !== null &&
+                u.data.metrics.waterTankLevel !== undefined
+            )
+            .sort(
+              (a, b) =>
+                new Date(b.data.recordedAt).getTime() -
+                new Date(a.data.recordedAt).getTime()
+            )[0];
+          if (tankUpdate) {
+            setWaterTankLevel(tankUpdate.data.metrics.waterTankLevel);
+          }
         }
 
-        setIsOnline(validUpdates.length === zoneIds.length);
-
-        if (validUpdates.length < zoneIds.length) {
-          console.warn('Một số khu vực chưa lấy được telemetry.');
-        }
+        setIsOnline(validUpdates.length === ZONE_IDS.length);
+        await fetchSelectedZoneDetails(selectedZone);
       } catch (error) {
         if (!cancelled) {
           console.error('Không thể lấy telemetry:', error.message);
@@ -154,7 +227,6 @@ export default function App() {
           setLoadingApi(false);
           firstLoad = false;
         }
-
         if (!cancelled) {
           timeoutId = setTimeout(fetchTelemetry, 5000);
         }
@@ -167,9 +239,18 @@ export default function App() {
       cancelled = true;
       clearTimeout(timeoutId);
     };
-  }, []);
+  }, [selectedZone, fetchSelectedZoneDetails]);
 
-  // 2. GỬI LỆNH ĐIỀU KHIỂN THIẾT BỊ (POST /greenhouse/actuators/control)[cite: 5]
+  useEffect(() => {
+    getZoneThresholds(selectedZone)
+      .then((res) => {
+        if (res?.success && res.data) {
+          setThresholds(res.data);
+        }
+      })
+      .catch(() => {});
+  }, [selectedZone]);
+
   const handleToggleActuator = async (actuatorKey) => {
     const currentActuator = actuators[actuatorKey];
     const targetAction = currentActuator.status ? 'TURN_OFF' : 'TURN_ON';
@@ -189,25 +270,23 @@ export default function App() {
           : {})
       };
 
-      const response = await apiClient.post('/greenhouse/actuators/control', payload);
+      const response = await controlActuator(payload);
 
-      if (response.data?.success) {
-        setActuators(prev => ({
+      if (response?.success) {
+        setActuators((prev) => ({
           ...prev,
           [actuatorKey]: {
             ...prev[actuatorKey],
             status: !prev[actuatorKey].status,
-            mode: 'MANUAL'
+            mode: 'MANUAL_OVERRIDE'
           }
         }));
-
-        alert(response.data.message || 'Điều khiển thiết bị thành công!');
+        alert(response.message || 'Điều khiển thiết bị thành công!');
       } else {
-        alert(response.data?.message || 'Backend không xác nhận lệnh điều khiển.');
+        alert(response?.message || 'Backend không xác nhận lệnh điều khiển.');
       }
     } catch (error) {
       const errData = error.response?.data;
-
       if (errData) {
         alert(`LỖI [${errData.errorCode || errData.code || 'API_ERROR'}]: ${errData.message || 'Không thể thực hiện lệnh.'}`);
       } else {
@@ -216,12 +295,49 @@ export default function App() {
     }
   };
 
+  const handleSaveThresholds = async (e) => {
+    e.preventDefault();
+    setSavingThresholds(true);
+    try {
+      const res = await updateZoneThresholds(selectedZone, {
+        tempOptimalMin: Number(thresholds.tempOptimalMin),
+        tempOptimalMax: Number(thresholds.tempOptimalMax),
+        tempCriticalHigh: Number(thresholds.tempCriticalHigh),
+        soilHumidMin: Number(thresholds.soilHumidMin),
+        soilHumidMax: Number(thresholds.soilHumidMax),
+        targetEc: Number(thresholds.targetEc),
+        targetPhMin: Number(thresholds.targetPhMin),
+        targetPhMax: Number(thresholds.targetPhMax)
+      });
+      if (res?.success) {
+        setThresholds(res.data);
+        alert('Đã lưu cấu hình ngưỡng thành công!');
+      }
+    } catch (error) {
+      const errData = error.response?.data;
+      alert(errData?.message || 'Không thể cập nhật ngưỡng.');
+    } finally {
+      setSavingThresholds(false);
+    }
+  };
+
+  const handleResolveIncident = async (incidentId) => {
+    try {
+      const res = await resolveIncident(incidentId);
+      if (res?.success) {
+        setIncidents((prev) =>
+          prev.map((item) => (item.id === incidentId ? { ...item, status: 'RESOLVED' } : item))
+        );
+      }
+    } catch (error) {
+      alert('Không thể cập nhật trạng thái sự cố.');
+    }
+  };
+
   const currentZone = zonesData[selectedZone] || zonesData['ZONE-STRAWBERRY-01'];
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex font-sans">
-      
-      {/* SIDEBAR NAVIGATION */}
       <aside className="w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between hidden md:flex">
         <div>
           <div className="p-6 border-b border-slate-800 flex items-center space-x-3">
@@ -230,33 +346,33 @@ export default function App() {
             </div>
             <div>
               <h1 className="font-bold text-base tracking-wide text-emerald-400">Smart Strawberry</h1>
-              <p className="text-xs text-slate-400">IoT Greenhouse v1.2</p>
+              <p className="text-xs text-slate-400">IoT Greenhouse v1.3</p>
             </div>
           </div>
-          
+
           <nav className="p-4 space-y-1">
-            <button 
+            <button
               onClick={() => setActiveTab('overview')}
               className={`w-full flex items-center space-x-3 px-4 py-3 rounded-xl text-sm font-medium transition ${activeTab === 'overview' ? 'bg-emerald-600/10 text-emerald-400 border border-emerald-500/20' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'}`}
             >
               <Activity className="w-5 h-5" />
               <span>Tổng quan Telemetry</span>
             </button>
-            <button 
+            <button
               onClick={() => setActiveTab('zones')}
               className={`w-full flex items-center space-x-3 px-4 py-3 rounded-xl text-sm font-medium transition ${activeTab === 'zones' ? 'bg-emerald-600/10 text-emerald-400 border border-emerald-500/20' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'}`}
             >
               <Layers className="w-5 h-5" />
-              <span>Sơ đồ Vùng (Zones)</span>
+              <span>Sơ đồ & Ngưỡng Vùng</span>
             </button>
-            <button 
+            <button
               onClick={() => setActiveTab('actuators')}
               className={`w-full flex items-center space-x-3 px-4 py-3 rounded-xl text-sm font-medium transition ${activeTab === 'actuators' ? 'bg-emerald-600/10 text-emerald-400 border border-emerald-500/20' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'}`}
             >
               <Power className="w-5 h-5" />
               <span>Điều khiển Actuators</span>
             </button>
-            <button 
+            <button
               onClick={() => setActiveTab('incidents')}
               className={`w-full flex items-center space-x-3 px-4 py-3 rounded-xl text-sm font-medium transition ${activeTab === 'incidents' ? 'bg-emerald-600/10 text-emerald-400 border border-emerald-500/20' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'}`}
             >
@@ -270,7 +386,7 @@ export default function App() {
           <div className="bg-slate-800/50 p-3 rounded-xl border border-slate-700/50 flex items-center justify-between">
             <div className="flex items-center space-x-2">
               {isOnline ? <Wifi className="w-4 h-4 text-emerald-400" /> : <WifiOff className="w-4 h-4 text-rose-400" />}
-              <span className="text-xs font-medium text-slate-300">API / MQTT</span>
+              <span className="text-xs font-medium text-slate-300">PostgreSQL API</span>
             </div>
             <span className={`text-xs px-2 py-0.5 rounded-full ${isOnline ? 'text-emerald-400 bg-emerald-500/10' : 'text-amber-400 bg-amber-500/10'}`}>
               {isOnline ? 'Connected' : 'Offline Mode'}
@@ -279,32 +395,27 @@ export default function App() {
         </div>
       </aside>
 
-      {/* MAIN CONTENT AREA */}
       <main className="flex-1 flex flex-col min-h-screen overflow-y-auto">
-        
-        {/* HEADER BAR */}
         <header className="h-20 bg-slate-900/80 backdrop-blur border-b border-slate-800 px-8 flex items-center justify-between sticky top-0 z-20">
           <div className="flex items-center space-x-4">
             <h2 className="text-xl font-bold text-white">
               {activeTab === 'overview' && 'Giám sát Môi trường Nhà kính Real-time'}
-              {activeTab === 'zones' && 'Sơ đồ Vùng Trồng & Thông số Chi tiết'}
+              {activeTab === 'zones' && 'Sơ đồ Vùng Trồng & Cấu hình Ngưỡng'}
               {activeTab === 'actuators' && 'Bảng Điều khiển Thiết bị Chấp hành (Actuators)'}
               {activeTab === 'incidents' && 'Quản lý Sự cố & Mã lỗi Hệ thống (Failsafe Logs)'}
             </h2>
           </div>
 
           <div className="flex items-center space-x-4">
-            {activeTab === 'overview' && (
-              <select 
-                value={selectedZone} 
-                onChange={(e) => setSelectedZone(e.target.value)}
-                className="bg-slate-800 border border-slate-700 text-sm rounded-xl px-4 py-2 text-slate-200 focus:outline-none focus:border-emerald-500"
-              >
-                {Object.keys(zonesData).map(key => (
-                  <option key={key} value={key}>{zonesData[key].name}</option>
-                ))}
-              </select>
-            )}
+            <select
+              value={selectedZone}
+              onChange={(e) => setSelectedZone(e.target.value)}
+              className="bg-slate-800 border border-slate-700 text-sm rounded-xl px-4 py-2 text-slate-200 focus:outline-none focus:border-emerald-500"
+            >
+              {Object.keys(zonesData).map((key) => (
+                <option key={key} value={key}>{zonesData[key].name}</option>
+              ))}
+            </select>
 
             <div className="flex items-center space-x-2 bg-slate-800/60 border border-slate-700/60 px-3 py-1.5 rounded-xl">
               <div className={`w-2.5 h-2.5 rounded-full ${loadingApi ? 'bg-amber-500 animate-ping' : 'bg-emerald-500 animate-pulse'}`}></div>
@@ -313,13 +424,9 @@ export default function App() {
           </div>
         </header>
 
-        {/* CONTENT BODY */}
         <div className="p-8 space-y-8">
-
-          {/* ================= TAB 1: OVERVIEW ================= */}
           {activeTab === 'overview' && (
             <>
-              {/* KPI CARDS METRICS */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                 <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl relative overflow-hidden shadow-lg">
                   <div className="flex items-center justify-between mb-4">
@@ -328,24 +435,24 @@ export default function App() {
                   </div>
                   <div className="flex items-baseline space-x-2">
                     <span className="text-3xl font-extrabold text-white">{currentZone.temp}°C</span>
-                    <span className="text-xs text-emerald-400 font-medium">Tối ưu (18-25°C)</span>
+                    <span className="text-xs text-emerald-400 font-medium">Tối ưu ({thresholds.tempOptimalMin}-{thresholds.tempOptimalMax}°C)</span>
                   </div>
                   <div className="mt-4 w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                    <div className="bg-rose-500 h-full rounded-full" style={{ width: `${(currentZone.temp / 40) * 100}%` }}></div>
+                    <div className="bg-rose-500 h-full rounded-full" style={{ width: `${Math.min(100, (currentZone.temp / 40) * 100)}%` }}></div>
                   </div>
                 </div>
 
                 <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl relative overflow-hidden shadow-lg">
                   <div className="flex items-center justify-between mb-4">
-                    <span className="text-sm font-medium text-slate-400">Độ ẩm đất (Soil Humid)</span>
+                    <span className="text-sm font-medium text-slate-400">Độ ẩm giá thể (Soil)</span>
                     <div className="p-2.5 bg-blue-500/10 text-blue-400 rounded-xl"><Droplet className="w-5 h-5" /></div>
                   </div>
                   <div className="flex items-baseline space-x-2">
                     <span className="text-3xl font-extrabold text-white">{currentZone.soilHumid}%</span>
-                    <span className="text-xs text-emerald-400 font-medium">Mục tiêu 60-80%</span>
+                    <span className="text-xs text-emerald-400 font-medium">Mục tiêu {thresholds.soilHumidMin}-{thresholds.soilHumidMax}%</span>
                   </div>
                   <div className="mt-4 w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                    <div className="bg-blue-500 h-full rounded-full" style={{ width: `${currentZone.soilHumid}%` }}></div>
+                    <div className="bg-blue-500 h-full rounded-full" style={{ width: `${Math.min(100, currentZone.soilHumid)}%` }}></div>
                   </div>
                 </div>
 
@@ -359,7 +466,7 @@ export default function App() {
                     <span className="text-xs text-slate-400">mS/cm</span>
                   </div>
                   <div className="mt-4 w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                    <div className="bg-purple-500 h-full rounded-full" style={{ width: `${(currentZone.ec / 3) * 100}%` }}></div>
+                    <div className="bg-purple-500 h-full rounded-full" style={{ width: `${Math.min(100, (currentZone.ec / 3) * 100)}%` }}></div>
                   </div>
                 </div>
 
@@ -370,26 +477,56 @@ export default function App() {
                   </div>
                   <div className="flex items-baseline space-x-2">
                     <span className="text-3xl font-extrabold text-white">{currentZone.ph}</span>
-                    <span className="text-xs text-emerald-400 font-medium">Chuẩn 5.8-6.2</span>
+                    <span className="text-xs text-emerald-400 font-medium">Chuẩn {thresholds.targetPhMin}-{thresholds.targetPhMax}</span>
                   </div>
                   <div className="mt-4 w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                    <div className="bg-amber-500 h-full rounded-full" style={{ width: `${(currentZone.ph / 14) * 100}%` }}></div>
+                    <div className="bg-amber-500 h-full rounded-full" style={{ width: `${Math.min(100, (currentZone.ph / 14) * 100)}%` }}></div>
                   </div>
                 </div>
               </div>
 
-              {/* SECTION: ACTUATORS QUICK VIEW & WATER TANK */}
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h3 className="font-bold text-lg text-white">Biểu đồ Lịch sử Telemetry ({selectedZone})</h3>
+                    <p className="text-xs text-slate-400">Theo dõi xu hướng nhiệt độ, độ ẩm không khí và độ ẩm giá thể theo thời gian thực.</p>
+                  </div>
+                </div>
+                <div className="h-64 w-full">
+                  {historyData.length === 0 ? (
+                    <div className="h-full flex items-center justify-center text-sm text-slate-500">
+                      Chưa có dữ liệu lịch sử để hiển thị biểu đồ.
+                    </div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={historyData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                        <XAxis dataKey="timeLabel" stroke="#94a3b8" fontSize={11} />
+                        <YAxis stroke="#94a3b8" fontSize={11} />
+                        <Tooltip
+                          contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.75rem' }}
+                        />
+                        <Legend />
+                        <Line type="monotone" dataKey="temperature" name="Nhiệt độ (°C)" stroke="#f43f5e" strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey="airHumidity" name="Ẩm không khí (%)" stroke="#10b981" strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey="soilHumidity" name="Ẩm giá thể (%)" stroke="#3b82f6" strokeWidth={2} dot={false} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  )}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                 <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
                   <div className="flex items-center justify-between mb-6">
                     <div>
                       <h3 className="font-bold text-lg text-white">Bảng điều khiển Nhanh Thiết bị</h3>
-                      <p className="text-xs text-slate-400">Nhấn vào công tắc để gửi lệnh API Manual Override.</p>
+                      <p className="text-xs text-slate-400">Nhấn vào công tắc để gửi lệnh API Manual Override (hoặc xem trạng thái Rule Engine AUTO).</p>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {Object.keys(actuators).slice(0, 4).map((key) => {
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    {Object.keys(actuators).map((key) => {
                       const act = actuators[key];
                       return (
                         <div key={key} className="bg-slate-800/60 border border-slate-700/60 p-4 rounded-xl flex items-center justify-between">
@@ -402,7 +539,7 @@ export default function App() {
                               <span className="text-[10px] text-slate-400 bg-slate-700/50 px-2 py-0.5 rounded-md">{act.mode}</span>
                             </div>
                           </div>
-                          <button 
+                          <button
                             onClick={() => handleToggleActuator(key)}
                             className={`w-12 h-6 flex items-center rounded-full p-1 transition ${act.status ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'}`}
                           >
@@ -422,10 +559,10 @@ export default function App() {
                     <div className="bg-slate-800/50 border border-slate-700/50 p-4 rounded-xl mb-6">
                       <div className="flex justify-between text-sm mb-2">
                         <span className="text-slate-300 font-medium">Mức nước bồn:</span>
-                        <span className="font-bold text-rose-400">{waterTankLevel}%</span>
+                        <span className={`font-bold ${waterTankLevel < 15 ? 'text-rose-400' : 'text-emerald-400'}`}>{waterTankLevel}%</span>
                       </div>
                       <div className="w-full bg-slate-700 h-3 rounded-full overflow-hidden">
-                        <div className="bg-rose-500 h-full rounded-full transition-all" style={{ width: `${waterTankLevel}%` }}></div>
+                        <div className={`h-full rounded-full transition-all ${waterTankLevel < 15 ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, waterTankLevel)}%` }}></div>
                       </div>
                       {waterTankLevel < 15 && (
                         <p className="text-xs text-rose-400 mt-2 flex items-center space-x-1">
@@ -436,45 +573,56 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="bg-rose-500/10 border border-rose-500/20 p-4 rounded-xl">
-                    <div className="flex items-start space-x-3">
-                      <AlertOctagon className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-                      <div>
-                        <h4 className="text-xs font-bold text-rose-400 uppercase tracking-wider">Trạng thái Failsafe: ACTIVE</h4>
-                        <p className="text-xs text-slate-300 mt-1">Hệ thống ngắt rơ-le bơm tự động do mực nước dưới ngưỡng an toàn.</p>
+                  {waterTankLevel < 15 ? (
+                    <div className="bg-rose-500/10 border border-rose-500/20 p-4 rounded-xl">
+                      <div className="flex items-start space-x-3">
+                        <AlertOctagon className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                        <div>
+                          <h4 className="text-xs font-bold text-rose-400 uppercase tracking-wider">Trạng thái Failsafe: ACTIVE</h4>
+                          <p className="text-xs text-slate-300 mt-1">Hệ thống ngắt rơ-le bơm tự động do mực nước dưới ngưỡng an toàn.</p>
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="bg-emerald-500/10 border border-emerald-500/20 p-4 rounded-xl">
+                      <div className="flex items-start space-x-3">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                        <div>
+                          <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-wider">Trạng thái Bồn nước: AN TOÀN</h4>
+                          <p className="text-xs text-slate-300 mt-1">Bơm tưới nhỏ giọt sẵn sàng hoạt động ở chế độ tự động và thủ công.</p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </>
           )}
 
-          {/* ================= TAB 2: ZONES MAP ================= */}
           {activeTab === 'zones' && (
             <div className="space-y-6">
               <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
                 <h3 className="text-lg font-bold text-white mb-2">Bản đồ Phân vùng Nhà kính (Greenhouse Zones Topology)</h3>
-                <p className="text-xs text-slate-400 mb-6">Hệ thống nhà kính được chia thành 3 khu vực độc lập phục vụ các giống dâu tây công nghệ cao khác nhau.</p>
+                <p className="text-xs text-slate-400 mb-6">Chọn một khu vực để xem thông số và chỉnh ngưỡng Rule Engine bên dưới.</p>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   {Object.keys(zonesData).map((zoneKey) => {
                     const zone = zonesData[zoneKey];
                     const isSelected = selectedZone === zoneKey;
                     return (
-                      <div 
-                        key={zoneKey} 
+                      <div
+                        key={zoneKey}
                         onClick={() => setSelectedZone(zoneKey)}
                         className={`border rounded-2xl p-6 cursor-pointer transition relative overflow-hidden ${isSelected ? 'bg-emerald-950/20 border-emerald-500 shadow-lg shadow-emerald-500/10' : 'bg-slate-800/40 border-slate-700 hover:border-slate-500'}`}
                       >
                         <div className="flex items-center justify-between mb-4">
                           <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-800 text-emerald-400 border border-slate-700">{zoneKey}</span>
-                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${zone.status === 'OPTIMAL' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'}`}>
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${zone.status === 'OPTIMAL' ? 'bg-emerald-500/20 text-emerald-400' : zone.status === 'CRITICAL' || zone.status === 'OFFLINE' ? 'bg-rose-500/20 text-rose-400' : 'bg-amber-500/20 text-amber-400'}`}>
                             {zone.status}
                           </span>
                         </div>
                         <h4 className="font-bold text-base text-white mb-4">{zone.name}</h4>
-                        
+
                         <div className="space-y-2 text-xs text-slate-300">
                           <div className="flex justify-between py-1 border-b border-slate-800">
                             <span className="text-slate-400">Nhiệt độ không khí:</span>
@@ -501,28 +649,121 @@ export default function App() {
                             <span className="font-semibold text-white">{zone.ph}</span>
                           </div>
                         </div>
-
-                        {isSelected && (
-                          <div className="mt-4 pt-3 border-t border-emerald-500/30 text-center text-xs text-emerald-400 font-medium">
-                            ✓ Đang chọn theo dõi ở Dashboard chính
-                          </div>
-                        )}
                       </div>
                     );
                   })}
                 </div>
               </div>
+
+              <form onSubmit={handleSaveThresholds} className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
+                <div className="flex items-center justify-between mb-6">
+                  <div>
+                    <h3 className="text-lg font-bold text-white">Cấu hình Ngưỡng Rule Engine ({selectedZone})</h3>
+                    <p className="text-xs text-slate-400">Thay đổi ngưỡng tự động bật bơm tưới, quạt thông gió và lưới che nắng.</p>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={savingThresholds}
+                    className="flex items-center space-x-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{savingThresholds ? 'Đang lưu...' : 'Lưu ngưỡng'}</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <label className="block text-xs text-slate-400">
+                    Nhiệt độ tối ưu Min (°C)
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={thresholds.tempOptimalMin}
+                      onChange={(e) => setThresholds({ ...thresholds, tempOptimalMin: e.target.value })}
+                      className="mt-1 w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                    />
+                  </label>
+                  <label className="block text-xs text-slate-400">
+                    Nhiệt độ bật quạt Max (°C)
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={thresholds.tempOptimalMax}
+                      onChange={(e) => setThresholds({ ...thresholds, tempOptimalMax: e.target.value })}
+                      className="mt-1 w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                    />
+                  </label>
+                  <label className="block text-xs text-slate-400">
+                    Nhiệt độ báo động SOS (°C)
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={thresholds.tempCriticalHigh}
+                      onChange={(e) => setThresholds({ ...thresholds, tempCriticalHigh: e.target.value })}
+                      className="mt-1 w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                    />
+                  </label>
+                  <label className="block text-xs text-slate-400">
+                    Ẩm giá thể bật bơm Min (%)
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={thresholds.soilHumidMin}
+                      onChange={(e) => setThresholds({ ...thresholds, soilHumidMin: e.target.value })}
+                      className="mt-1 w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                    />
+                  </label>
+                  <label className="block text-xs text-slate-400">
+                    Ẩm giá thể úng rễ Max (%)
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={thresholds.soilHumidMax}
+                      onChange={(e) => setThresholds({ ...thresholds, soilHumidMax: e.target.value })}
+                      className="mt-1 w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                    />
+                  </label>
+                  <label className="block text-xs text-slate-400">
+                    EC mục tiêu (mS/cm)
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={thresholds.targetEc}
+                      onChange={(e) => setThresholds({ ...thresholds, targetEc: e.target.value })}
+                      className="mt-1 w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                    />
+                  </label>
+                  <label className="block text-xs text-slate-400">
+                    pH Min
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={thresholds.targetPhMin}
+                      onChange={(e) => setThresholds({ ...thresholds, targetPhMin: e.target.value })}
+                      className="mt-1 w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                    />
+                  </label>
+                  <label className="block text-xs text-slate-400">
+                    pH Max
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={thresholds.targetPhMax}
+                      onChange={(e) => setThresholds({ ...thresholds, targetPhMax: e.target.value })}
+                      className="mt-1 w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                    />
+                  </label>
+                </div>
+              </form>
             </div>
           )}
 
-          {/* ================= TAB 3: ACTUATORS CONTROL ================= */}
           {activeTab === 'actuators' && (
             <div className="space-y-6">
               <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
                 <div className="flex items-center justify-between mb-6">
                   <div>
-                    <h3 className="text-lg font-bold text-white">Quản lý Thiết bị Chấp hành (Actuators Panel)</h3>
-                    <p className="text-xs text-slate-400">Điều khiển rơ-le phần cứng trực tiếp qua API Endpoint.</p>
+                    <h3 className="text-lg font-bold text-white">Quản lý Thiết bị Chấp hành ({selectedZone})</h3>
+                    <p className="text-xs text-slate-400">Điều khiển rơ-le phần cứng trực tiếp qua API Endpoint và lưu vào PostgreSQL.</p>
                   </div>
                   <div className="bg-amber-500/10 border border-amber-500/30 text-amber-400 px-3 py-1.5 rounded-xl text-xs flex items-center space-x-2">
                     <Sliders className="w-4 h-4" />
@@ -530,7 +771,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   {Object.keys(actuators).map((key) => {
                     const act = actuators[key];
                     return (
@@ -541,11 +782,11 @@ export default function App() {
                             <h4 className="font-bold text-sm text-white">{act.name}</h4>
                           </div>
                           <p className="text-xs text-slate-400">Trạng thái: <span className={act.status ? 'text-emerald-400 font-bold' : 'text-slate-400'}>{act.status ? 'ON (Đang hoạt động)' : 'OFF (Đã ngắt)'}</span></p>
-                          <p className="text-xs text-slate-400">Quyền điều khiển: <span className="text-amber-400 font-medium">{act.mode}</span></p>
+                          <p className="text-xs text-slate-400">Chế độ: <span className="text-amber-400 font-medium">{act.mode}</span></p>
                         </div>
 
                         <div className="flex flex-col items-end space-y-3">
-                          <button 
+                          <button
                             onClick={() => handleToggleActuator(key)}
                             className={`w-14 h-7 flex items-center rounded-full p-1 transition ${act.status ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'}`}
                           >
@@ -560,21 +801,14 @@ export default function App() {
             </div>
           )}
 
-          {/* ================= TAB 4: INCIDENTS & ERRORS ================= */}
           {activeTab === 'incidents' && (
             <div className="space-y-6">
               <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
                 <div className="flex items-center justify-between mb-6">
                   <div>
-                    <h3 className="text-lg font-bold text-white">Nhật ký Sự cố & Mã lỗi Hệ thống (Incident & Error Log)</h3>
-                    <p className="text-xs text-slate-400">Lịch sử ghi nhận các ngoại lệ phần cứng, cảnh báo cảm biến và cơ chế kích hoạt Failsafe.</p>
+                    <h3 className="text-lg font-bold text-white">Nhật ký Sự cố & Cảnh báo Tự động (PostgreSQL)</h3>
+                    <p className="text-xs text-slate-400">Ghi nhận tự động từ Rule Engine & Watchdog (có chống lặp 10 phút).</p>
                   </div>
-                  <button 
-                    onClick={() => setIncidents([])}
-                    className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-300 px-3 py-2 rounded-xl transition"
-                  >
-                    Xóa nhật ký
-                  </button>
                 </div>
 
                 <div className="space-y-4">
@@ -584,24 +818,33 @@ export default function App() {
                     incidents.map((incident) => (
                       <div key={incident.id} className="bg-slate-800/40 border border-slate-700/60 p-5 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
                         <div className="flex items-start space-x-4">
-                          <div className={`p-3 rounded-xl mt-0.5 ${incident.severity === 'CRITICAL' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'}`}>
-                            {incident.severity === 'CRITICAL' ? <AlertOctagon className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
+                          <div className={`p-3 rounded-xl mt-0.5 ${incident.priority === 'CRITICAL' || incident.priority === 'HIGH' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'}`}>
+                            {incident.priority === 'CRITICAL' ? <AlertOctagon className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
                           </div>
                           <div>
                             <div className="flex items-center space-x-2 flex-wrap">
                               <span className="text-xs font-mono font-bold bg-slate-800 text-slate-200 px-2 py-0.5 rounded border border-slate-700">{incident.code}</span>
-                              <h4 className="text-sm font-bold text-white">{incident.title}</h4>
-                              <span className="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded">[{incident.zone}]</span>
+                              <span className="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded">[{incident.zoneId}]</span>
                             </div>
                             <p className="text-xs text-slate-300 mt-1.5">{incident.message}</p>
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between md:flex-col md:items-end space-y-1 text-xs border-t md:border-t-0 pt-2 md:pt-0 border-slate-800">
-                          <span className="text-slate-400">{incident.time}</span>
-                          <span className={`font-bold px-2 py-0.5 rounded-full text-[10px] ${incident.status === 'Active' ? 'bg-rose-500/20 text-rose-400' : 'bg-emerald-500/20 text-emerald-400'}`}>
-                            {incident.status}
-                          </span>
+                        <div className="flex items-center justify-between md:flex-col md:items-end space-y-2 text-xs border-t md:border-t-0 pt-2 md:pt-0 border-slate-800">
+                          <span className="text-slate-400">{new Date(incident.createdAt).toLocaleString('vi-VN')}</span>
+                          <div className="flex items-center space-x-2">
+                            <span className={`font-bold px-2 py-0.5 rounded-full text-[10px] ${incident.status === 'OPEN' ? 'bg-rose-500/20 text-rose-400' : 'bg-emerald-500/20 text-emerald-400'}`}>
+                              {incident.status}
+                            </span>
+                            {incident.status === 'OPEN' && (
+                              <button
+                                onClick={() => handleResolveIncident(incident.id)}
+                                className="text-[10px] bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-400 px-2.5 py-0.5 rounded-full border border-emerald-500/30 transition"
+                              >
+                                Đánh dấu đã xử lý
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     ))
@@ -610,7 +853,6 @@ export default function App() {
               </div>
             </div>
           )}
-
         </div>
       </main>
     </div>

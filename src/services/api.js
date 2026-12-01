@@ -1,4 +1,3 @@
-
 import axios from 'axios';
 
 const api = axios.create({
@@ -9,31 +8,47 @@ const api = axios.create({
   },
 });
 
-api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('accessToken');
-
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
-
 export const getTelemetryLatest = async (zoneId) => {
   const response = await api.get(`/greenhouse/zones/${zoneId}/telemetry/latest`);
   return response.data;
 };
 
-export const controlActuator = async (payload) => {
-  const response = await api.post('/greenhouse/actuators/control', payload);
+export const getTelemetryHistory = async (zoneId, limit = 24) => {
+  const response = await api.get(`/greenhouse/zones/${zoneId}/telemetry/history`, {
+    params: { limit },
+  });
   return response.data;
 };
 
-export const loginUser = async (credentials) => {
-  const response = await api.post('/auth/login', credentials);
+export const getZoneActuators = async (zoneId) => {
+  const response = await api.get(`/greenhouse/zones/${zoneId}/actuators`);
+  return response.data;
+};
+
+export const getZoneThresholds = async (zoneId) => {
+  const response = await api.get(`/greenhouse/zones/${zoneId}/thresholds`);
+  return response.data;
+};
+
+export const updateZoneThresholds = async (zoneId, payload) => {
+  const response = await api.put(`/greenhouse/zones/${zoneId}/thresholds`, payload);
+  return response.data;
+};
+
+export const getIncidents = async (zoneId = null) => {
+  const response = await api.get('/greenhouse/incidents', {
+    params: zoneId ? { zoneId } : undefined,
+  });
+  return response.data;
+};
+
+export const resolveIncident = async (incidentId) => {
+  const response = await api.patch(`/greenhouse/incidents/${incidentId}/resolve`);
+  return response.data;
+};
+
+export const controlActuator = async (payload) => {
+  const response = await api.post('/greenhouse/actuators/control', payload);
   return response.data;
 };
 

@@ -28,7 +28,7 @@ SENSOR_STATES = {
     }
 }
 
-WATER_TANK_LEVEL = 12.0
+WATER_TANK_LEVEL = 75.0
 
 SENSOR_LIMITS = {
     "temperature": (10.0, 45.0),
@@ -55,16 +55,19 @@ def update_value(value, variation, minimum, maximum, precision):
     return round(updated, precision)
 
 
-def generate_readings():
+def generate_readings(scenario="normal"):
     global WATER_TANK_LEVEL
 
-    WATER_TANK_LEVEL = update_value(
-        WATER_TANK_LEVEL,
-        0.02,
-        0.0,
-        100.0,
-        2
-    )
+    if scenario == "tank-low":
+        WATER_TANK_LEVEL = max(5.0, round(WATER_TANK_LEVEL - 1.5, 2))
+    else:
+        WATER_TANK_LEVEL = update_value(
+            WATER_TANK_LEVEL,
+            0.02,
+            0.0,
+            100.0,
+            2
+        )
 
     readings = []
 
@@ -80,10 +83,18 @@ def generate_readings():
                 precision
             )
 
-        readings.append({
+        if scenario == "dry":
+            state["soil_humidity"] = max(25.0, round(state["soil_humidity"] - 2.0, 2))
+
+        reading = {
             "device_code": device_code,
             **state,
             "water_tank_level": WATER_TANK_LEVEL
-        })
+        }
+
+        if scenario == "fault" and device_code == "SNS-ZONE-01":
+            reading["temperature"] = -127.0
+
+        readings.append(reading)
 
     return readings

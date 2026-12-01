@@ -1,134 +1,85 @@
-
+import argparse
 import time
 from datetime import datetime, timezone
 
-import psycopg
+import requests
 
-from config import DATABASE_CONFIG, SIMULATION_INTERVAL
+from config import API_BASE_URL, DEVICE_API_TOKEN, SIMULATION_INTERVAL
 from sensor_simulator import generate_readings
 
-DEVICE_CODES = [
-    "SNS-ZONE-01",
-    "SNS-ZONE-02",
-    "SNS-ZONE-03"
-]
-
-INSERT_TELEMETRY_SQL = """
-    INSERT INTO telemetry (
-        device_id,
-        recorded_at,
-        temperature,
-        air_humidity,
-        soil_humidity,
-        light_lux,
-        ec_value,
-        ph_value,
-        water_tank_level
-    )
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-"""
+TELEMETRY_ENDPOINT = f"{API_BASE_URL}/greenhouse/telemetry"
 
 
-def load_sensor_devices(connection):
-    rows = connection.execute(
-        """
-        SELECT id, device_code
-        FROM devices
-        WHERE device_code = ANY(%s)
-          AND device_type = 'SENSOR_NODE'
-          AND status = 'ACTIVE'
-        """,
-        (DEVICE_CODES,)
-    ).fetchall()
-
-    devices = {
-        row["device_code"]: row["id"]
-        for row in rows
+def to_api_payload(reading, recorded_at):
+    return {
+        "deviceCode": reading["device_code"],
+        "recordedAt": recorded_at,
+        "temperature": reading["temperature"],
+        "airHumidity": reading["air_humidity"],
+        "soilHumidity": reading["soil_humidity"],
+        "lightLux": reading["light_lux"],
+        "ecValue": reading["ec_value"],
+        "phValue": reading["ph_value"],
+        "waterTankLevel": reading["water_tank_level"],
     }
 
-    missing_devices = set(DEVICE_CODES) - set(devices)
 
-    if missing_devices:
-        raise RuntimeError(
-            f"Missing active sensor devices: {sorted(missing_devices)}"
-        )
+def send_cycle(session, scenario):
+    readings = generate_readings(scenario=scenario)
+    recorded_at = datetime.now(timezone.utc).isoformat()
+    sent_count = 0
 
-    return devices
+    for reading in readings:
+        payload = to_api_payload(reading, recorded_at)
+        response = session.post(TELEMETRY_ENDPOINT, json=payload, timeout=5)
 
+        if response.status_code in (200, 201):
+            sent_count += 1
+        else:
+            print(
+                f"  [WARN] {reading['device_code']} -> HTTP {response.status_code}: "
+                f"{response.text}"
+            )
 
-
-def save_telemetry(connection, devices):
-    readings = generate_readings()
-    recorded_at = datetime.now(timezone.utc)
-
-    records = [
-        (
-            devices[reading["device_code"]],
-            recorded_at,
-            reading["temperature"],
-            reading["air_humidity"],
-            reading["soil_humidity"],
-            reading["light_lux"],
-            reading["ec_value"],
-            reading["ph_value"],
-            reading["water_tank_level"]
-        )
-        for reading in readings
-    ]
-
-    with connection.transaction():
-        with connection.cursor() as cursor:
-            cursor.executemany(INSERT_TELEMETRY_SQL, records)
-
-    return len(records)
-
+    return sent_count
 
 
 def main():
-    connection = psycopg.connect(
-        **DATABASE_CONFIG,
-        row_factory=psycopg.rows.dict_row,
-        autocommit=True
+    parser = argparse.ArgumentParser(description="Smart Greenhouse IoT Sensor Simulator")
+    parser.add_argument(
+        "--scenario",
+        choices=["normal", "dry", "tank-low", "fault"],
+        default="normal",
+        help="Kịch bản mô phỏng dữ liệu cảm biến",
     )
+    args = parser.parse_args()
 
+    session = requests.Session()
+    session.headers.update({
+        "Authorization": f"Bearer {DEVICE_API_TOKEN}",
+        "Content-Type": "application/json",
+    })
+
+    print("Sensor Simulator (HTTP Mode) started")
+    print(f"Target endpoint: {TELEMETRY_ENDPOINT}")
+    print(f"Scenario: {args.scenario} | Interval: {SIMULATION_INTERVAL}s")
+
+    cycle = 0
     try:
-        devices = load_sensor_devices(connection)
-
-        print("Sensor Simulator started")
-        print(f"Connected devices: {len(devices)}")
-        print(f"Simulation interval: {SIMULATION_INTERVAL} seconds")
-
-        cycle = 0
-
         while True:
             cycle += 1
-
             try:
-                inserted = save_telemetry(connection, devices)
-
-                print(
-                    f"[{datetime.now().astimezone().strftime('%H:%M:%S')}] "
-                    f"Cycle {cycle}: inserted {inserted} telemetry records"
-                )
-
-            except Exception as error:
-                print(f"Cycle {cycle} failed: {type(error).__name__}: {error}")
-
-                if connection.closed:
-                    connection = psycopg.connect(
-                        **DATABASE_CONFIG,
-                        row_factory=psycopg.rows.dict_row,
-                        autocommit=True
-                    )
-                    devices = load_sensor_devices(connection)
+                sent = send_cycle(session, args.scenario)
+                now_str = datetime.now().astimezone().strftime("%H:%M:%S")
+                print(f"[{now_str}] Cycle {cycle}: sent {sent}/3 telemetry payloads")
+            except requests.RequestException as error:
+                print(f"Cycle {cycle} network error: {error}")
 
             time.sleep(SIMULATION_INTERVAL)
-
     except KeyboardInterrupt:
-        print("\nSensor Simulator stopped")
-
+        print("\nSensor Simulator stopped by user")
     finally:
-        connection.close()
+        session.close()
 
 
 if __name__ == "__main__":

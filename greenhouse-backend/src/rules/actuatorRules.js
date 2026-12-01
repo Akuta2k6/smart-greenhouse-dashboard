@@ -1,4 +1,3 @@
-
 const ALLOWED_ACTIONS = ['TURN_ON', 'TURN_OFF'];
 
 const ALLOWED_ACTUATORS = [
@@ -7,7 +6,18 @@ const ALLOWED_ACTUATORS = [
   'SHADE_NET'
 ];
 
-const validateActuatorCommand = (systemState, payload) => {
+const TANK_LEVEL_MIN_PERCENT = 15.0;
+
+/**
+ * Validate an actuator control command against zone existence,
+ * supported actuator types, allowed actions, and water tank failsafe.
+ */
+const validateActuatorCommand = ({
+  zoneExists,
+  waterTankLevel,
+  supportedActuators = ALLOWED_ACTUATORS,
+  payload
+}) => {
   const { zoneId, actuatorType, action } = payload || {};
 
   if (!zoneId || !actuatorType || !action) {
@@ -19,9 +29,7 @@ const validateActuatorCommand = (systemState, payload) => {
     };
   }
 
-  const zone = systemState.zones[zoneId];
-
-  if (!zone) {
+  if (!zoneExists) {
     return {
       valid: false,
       status: 404,
@@ -32,7 +40,7 @@ const validateActuatorCommand = (systemState, payload) => {
 
   if (
     !ALLOWED_ACTUATORS.includes(actuatorType) ||
-    !Object.hasOwn(zone.actuatorsState, actuatorType)
+    !supportedActuators.includes(actuatorType)
   ) {
     return {
       valid: false,
@@ -51,22 +59,32 @@ const validateActuatorCommand = (systemState, payload) => {
     };
   }
 
-  if (
-    actuatorType === 'IRRIGATION_PUMP' &&
-    action === 'TURN_ON' &&
-    systemState.waterTankLevel < 15.0
-  ) {
-    return {
-      valid: false,
-      status: 400,
-      errorCode: 'ERR_WATER_TANK_DEPLETED',
-      message: `Không thể bật bơm do mức nước bồn hiện tại là ${systemState.waterTankLevel}% (< 15.0%).`
-    };
+  if (actuatorType === 'IRRIGATION_PUMP' && action === 'TURN_ON') {
+    if (typeof waterTankLevel !== 'number' || !Number.isFinite(waterTankLevel)) {
+      return {
+        valid: false,
+        status: 400,
+        errorCode: 'ERR_WATER_TANK_UNKNOWN',
+        message: 'Không thể bật bơm do chưa xác định được mực nước bồn chứa.'
+      };
+    }
+
+    if (waterTankLevel < TANK_LEVEL_MIN_PERCENT) {
+      return {
+        valid: false,
+        status: 400,
+        errorCode: 'ERR_WATER_TANK_DEPLETED',
+        message: `Không thể bật bơm do mức nước bồn hiện tại là ${waterTankLevel}% (< ${TANK_LEVEL_MIN_PERCENT}%).`
+      };
+    }
   }
 
   return { valid: true };
 };
 
 module.exports = {
+  ALLOWED_ACTUATORS,
+  ALLOWED_ACTIONS,
+  TANK_LEVEL_MIN_PERCENT,
   validateActuatorCommand
 };

@@ -5,7 +5,9 @@
   "main": "index.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "db:setup": "node database/setup.js",
+    "db:reset": "node database/setup.js --reset"
   },
   "keywords": [],
   "author": "",
