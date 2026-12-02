@@ -38,6 +38,9 @@ SCENARIOS = {
     "high-temperature": {
         "temperature": 32.0
     },
+    "low-temperature": {
+            "temperature": 10.0
+        },
     "high-humidity": {
         "air_humidity": 85.0
     },

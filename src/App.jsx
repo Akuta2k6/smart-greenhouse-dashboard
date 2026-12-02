@@ -499,8 +499,8 @@ export default function App() {
                     <div className="p-2.5 bg-purple-500/10 text-purple-400 rounded-xl"><Activity className="w-5 h-5" /></div>
                   </div>
                   <div className="flex items-baseline space-x-2">
-                    <span className="text-3xl font-extrabold text-white">{currentZone.ec}</span>
-                    <span className="text-xs text-slate-400">mS/cm</span>
+                    <span className="text-3xl font-extrabold text-white">{currentZone.ec}mS/cm</span>
+                    <span className="text-xs text-emerald-400 font-medium">Chuẩn 1.2-1.8</span>
                   </div>
                   <div className="mt-4 w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
                     <div className="bg-purple-500 h-full rounded-full" style={{ width: `${(currentZone.ec / 3) * 100}%` }}></div>

@@ -22,6 +22,15 @@ const INCIDENT_RULES = [
     }
   },
   {
+    code: 'LOW_TEMPERATURE_WARNING',
+    description: 'Nhiệt độ nhà kính dưới ngưỡng an toàn (<18°C).',
+    priority: 'HIGH',
+    condition: metrics => {
+      if (!isValidMetric(metrics.temperature)) return null;
+      return metrics.temperature < 18;
+    }
+  },
+  {
     code: 'HIGH_TEMPERATURE_CRITICAL',
     description: 'Nhiệt độ nhà kính ở mức nguy hiểm (>30°C).',
     priority: 'CRITICAL',
